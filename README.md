@@ -23,5 +23,5 @@ Plugin VST3 per reverse reverb / vocal swell (FL Studio, Windows; Mac in futuro)
 - [x] Reverse reverb, Swell a tempo e Listen
 - [x] Loop, Dry, trascinamento WAV
 - [x] Mix e Gate/Tremolo
-- [ ] Ottimizzazione e grafica
+- [x] Ottimizzazione e grafica
 - [ ] Mac (VST3/AU)
