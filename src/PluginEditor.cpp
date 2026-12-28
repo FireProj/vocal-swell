@@ -48,12 +48,15 @@ VocalSwellEditor::VocalSwellEditor (VocalSwellProcessor& p)
     addAndMakeVisible (loopButton);
     addAndMakeVisible (dryButton);
     addAndMakeVisible (listenButton);
+
     for (auto* knob : { &swellKnob, &mixKnob, &gateKnob, &depthKnob })
     {
         knob->setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
         addAndMakeVisible (knob);
     }
 
+    recordButton.setColour (juce::TextButton::buttonColourId, theme::accent);
+    recordButton.setColour (juce::TextButton::textColourOffId, theme::background);
     addAndMakeVisible (recordButton);
     addAndMakeVisible (clearButton);
 
@@ -66,16 +69,16 @@ void VocalSwellEditor::timerCallback()
 {
     const bool recording = processor.isRecording();
     recordButton.setButtonText (recording ? "Stop" : "Record");
-    recordButton.setColour (juce::TextButton::buttonColourId, recording ? amaro::berry : amaro::parchment);
-    recordButton.setColour (juce::TextButton::textColourOffId, recording ? amaro::parchment : amaro::ink);
-    listenButton.setButtonText (processor.isListening() ? "Stop listen" : "Listen");
+    const bool listening = processor.isListening();
+    listenButton.setButtonText (listening ? "Stop listen" : "Listen");
+    listenButton.setToggleState (listening, juce::dontSendNotification);
 
     const bool rendered = processor.updateSwell();
     const int gate = processor.getGateParameter().getIndex();
     const float depth = processor.getDepthParameter().get();
 
     // Si ridisegna solo quando qualcosa cambia
-    if (rendered || recording != wasRecording || gate != shownGate || ! juce::exactlyEqual (depth, shownDepth))
+    if (rendered || recording != wasRecording || listening != wasListening || gate != shownGate || ! juce::exactlyEqual (depth, shownDepth))
     {
         shownGate = gate;
         shownDepth = depth;
@@ -88,6 +91,7 @@ void VocalSwellEditor::timerCallback()
     }
 
     wasRecording = recording;
+    wasListening = listening;
 
     listenButton.setEnabled (! recording && processor.hasSwell());
     dryButton.setEnabled (! processor.isListening());
@@ -106,76 +110,63 @@ void VocalSwellEditor::updateSwellPeaks()
     }
 }
 
-// Rametto con foglie e bacche, dal punto "base" verso destra (o sinistra con direction = -1)
-static void drawSprig (juce::Graphics& g, juce::Point<float> base, float direction)
-{
-    g.setColour (amaro::gold);
-    g.drawLine ({ base, base.translated (direction * 92.0f, 0.0f) }, 1.5f);
-
-    for (int i = 0; i < 4; ++i)
-    {
-        for (float side : { -1.0f, 1.0f })
-        {
-            juce::Path leaf;
-            leaf.addEllipse (0.0f, -3.5f, 18.0f, 7.0f);
-            g.fillPath (leaf, juce::AffineTransform::rotation (side * 0.6f)
-                                  .scaled (direction, 1.0f)
-                                  .translated (base.translated (direction * (float) (10 + i * 20), 0.0f)));
-        }
-    }
-
-    for (float offset : { -5.0f, 0.0f, 5.0f })
-        g.fillEllipse (juce::Rectangle<float> (5.0f, 5.0f)
-                           .withCentre (base.translated (direction * (juce::exactlyEqual (offset, 0.0f) ? 100.0f : 95.0f), offset)));
-}
-
 void VocalSwellEditor::drawBackground()
 {
     background = juce::Image (juce::Image::RGB, getWidth(), getHeight(), false);
     juce::Graphics g (background);
-    const auto bounds = getLocalBounds().toFloat();
+    g.fillAll (theme::background);
 
-    g.setGradientFill ({ amaro::wineLight, bounds.getCentreX(), 0.0f,
-                         amaro::wineDark, bounds.getCentreX(), bounds.getBottom(), false });
-    g.fillAll();
+    // Grana leggera, sempre uguale
+    juce::Random random (1);
+    g.setColour (theme::text.withAlpha (0.03f));
 
-    // Doppia cornice da etichetta
-    g.setColour (amaro::gold);
-    g.drawRoundedRectangle (bounds.reduced (6.0f), 10.0f, 2.5f);
-    g.drawRoundedRectangle (bounds.reduced (11.0f), 7.0f, 0.8f);
+    for (int i = getWidth() * getHeight() / 12; --i >= 0;)
+        g.fillRect (random.nextInt (getWidth()), random.nextInt (getHeight()), 1, 1);
 
-    g.setFont (amaro::serif (34.0f, juce::Font::bold));
-    g.drawText ("Vocal Swell", 0, 16, getWidth(), 40, juce::Justification::centred);
-    g.setFont (amaro::serif (13.0f, juce::Font::italic));
-    g.setColour (amaro::parchment);
-    g.drawText ("riverbero d'erbe al contrario", 0, 54, getWidth(), 18, juce::Justification::centred);
+    g.setColour (theme::text);
+    g.setFont (lookAndFeel.display (32.0f));
+    g.drawText ("VOCAL SWELL", 24, 16, 300, 40, juce::Justification::centredLeft);
+    g.setColour (theme::textMuted);
+    g.setFont (lookAndFeel.mono (11.0f));
+    g.drawText ("REVERSE REVERB", getWidth() - 224, 16, 200, 40, juce::Justification::centredRight);
+    g.setColour (theme::gold.withAlpha (0.3f));
+    g.fillRect (24, 62, getWidth() - 48, 1);
 
-    drawSprig (g, { 24.0f, 40.0f }, 1.0f);
-    drawSprig (g, { bounds.getRight() - 24.0f, 40.0f }, -1.0f);
+    const auto drawCard = [&g] (juce::Rectangle<int> area)
+    {
+        g.setColour (theme::card);
+        g.fillRoundedRectangle (area.toFloat(), theme::radius);
+        g.setColour (theme::border);
+        g.drawRoundedRectangle (area.toFloat().reduced (0.5f), theme::radius, 1.0f);
+    };
 
     for (auto area : { waveArea, swellArea })
     {
-        g.setColour (amaro::parchment);
-        g.fillRoundedRectangle (area.toFloat().expanded (4.0f), 5.0f);
-        g.setColour (amaro::gold);
-        g.drawRoundedRectangle (area.toFloat().expanded (4.0f), 5.0f, 2.0f);
+        drawCard (area);
+        g.setColour (theme::input);
+        g.fillRect (area.reduced (8).withTrimmedTop (16));
     }
 
-    g.setColour (amaro::gold);
-    g.setFont (amaro::serif (14.0f, juce::Font::bold));
+    g.setFont (lookAndFeel.display (14.0f));
 
     for (auto [knob, name] : { std::pair { &swellKnob, "SWELL" }, { &mixKnob, "MIX" },
                                { &gateKnob, "GATE" }, { &depthKnob, "DEPTH" } })
-        g.drawText (name, knob->getBounds().translated (0, -18).withHeight (18), juce::Justification::centred);
+    {
+        const auto area = knob->getBounds().withTop (knob->getY() - 22).expanded (-3, 3);
+        drawCard (area);
+        g.setColour (theme::textMuted);
+        g.drawText (name, area.withHeight (24), juce::Justification::centred);
+    }
 }
 
 void VocalSwellEditor::paint (juce::Graphics& g)
 {
     g.drawImageAt (background, 0, 0);
 
-    const auto drawWave = [&g] (juce::Rectangle<int> bounds, juce::Colour colour, auto&& peakAt)
+    const auto drawPanel = [&g, this] (juce::Rectangle<int> panel, const juce::String& title,
+                                       juce::Colour colour, bool active, auto&& peakAt)
     {
-        const auto area = bounds.toFloat();
+        const auto area = panel.reduced (8).withTrimmedTop (16).toFloat();
         const float binWidth = area.getWidth() / (float) VocalSwellProcessor::numBins;
         g.setColour (colour);
 
@@ -185,21 +176,32 @@ void VocalSwellEditor::paint (juce::Graphics& g)
             g.fillRect (area.getX() + (float) i * binWidth, area.getCentreY() - height * 0.5f,
                         binWidth, juce::jmax (1.0f, height));
         }
+
+        g.setColour (theme::text);
+        g.setFont (lookAndFeel.mono (11.0f));
+        g.drawText (title, panel.reduced (8, 4), juce::Justification::topLeft);
+
+        // Linea arancione sul pannello attivo
+        if (active)
+        {
+            g.setColour (theme::accent);
+            g.fillRect (panel.withHeight (2));
+        }
     };
 
-    drawWave (waveArea, amaro::herb, [this] (int i) { return processor.getPeak (i); });
-    drawWave (swellArea, amaro::berry, [this] (int i) { return swellPeaks[(size_t) i]; });
-
-    g.setColour (amaro::ink);
-    g.setFont (amaro::serif (14.0f, juce::Font::italic));
-    g.drawText ("Voce " + juce::String (processor.getFillRatio() * VocalSwellProcessor::maxSeconds, 1) + " s",
-                waveArea.reduced (6, 2), juce::Justification::topLeft);
-    g.drawText ("Swell " + juce::String (processor.getSwellSeconds(), 2) + " s",
-                swellArea.reduced (6, 2), juce::Justification::topLeft);
+    drawPanel (waveArea,
+               "VOCE " + juce::String (processor.getFillRatio() * VocalSwellProcessor::maxSeconds, 1) + " S",
+               theme::textMuted, processor.isRecording(), [this] (int i) { return processor.getPeak (i); });
+    drawPanel (swellArea, "SWELL " + juce::String (processor.getSwellSeconds(), 2) + " S",
+               theme::accent, processor.isListening(), [this] (int i) { return swellPeaks[(size_t) i]; });
 
     if (processor.hasSwell())
+    {
+        g.setColour (theme::textMuted);
+        g.setFont (lookAndFeel.body (11.0f));
         g.drawText ("Clic per ascoltare, trascina nella playlist",
-                    swellArea.reduced (6, 2), juce::Justification::bottomLeft);
+                    swellArea.reduced (8, 4), juce::Justification::topRight);
+    }
 }
 
 void VocalSwellEditor::mouseDown (const juce::MouseEvent&)
@@ -236,15 +238,15 @@ void VocalSwellEditor::mouseUp (const juce::MouseEvent& event)
 void VocalSwellEditor::resized()
 {
     auto area = getLocalBounds().reduced (24);
-    area.removeFromTop (58);                     // titolo
+    area.removeFromTop (50);                     // titolo
 
     auto buttons = area.removeFromBottom (34);
     area.removeFromBottom (10);
-    auto knobs = area.removeFromBottom (108);
+    auto knobs = area.removeFromBottom (122).expanded (3, 0);
     const int knobWidth = knobs.getWidth() / 4;
 
     for (auto* knob : { &swellKnob, &mixKnob, &gateKnob, &depthKnob })
-        knob->setBounds (knobs.removeFromLeft (knobWidth).withTrimmedTop (18));
+        knob->setBounds (knobs.removeFromLeft (knobWidth).withTrimmedTop (22).withTrimmedBottom (4));
 
     for (auto [button, width] : { std::pair { &recordButton, 112 }, { &clearButton, 90 }, { &listenButton, 126 },
                                   { &loopButton, 80 }, { &dryButton, 80 } })
@@ -254,9 +256,8 @@ void VocalSwellEditor::resized()
     }
 
     area.removeFromBottom (10);
-    area = area.reduced (4);
-    waveArea = area.removeFromTop ((area.getHeight() - 14) / 2);
-    area.removeFromTop (14);
+    waveArea = area.removeFromTop ((area.getHeight() - 10) / 2);
+    area.removeFromTop (10);
     swellArea = area;
 
     drawBackground();

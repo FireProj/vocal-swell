@@ -23,13 +23,17 @@ juce_add_plugin(VocalSwell
 
 target_sources(VocalSwell PRIVATE src/PluginProcessor.cpp src/PluginEditor.cpp src/SwellRenderer.cpp)
 
+juce_add_binary_data(VocalSwellAssets SOURCES
+    assets/Oswald.ttf assets/Inter.ttf assets/JetBrainsMono.ttf)
+set_target_properties(VocalSwellAssets PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
+
 target_compile_definitions(VocalSwell PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0)
 
 target_link_libraries(VocalSwell
-    PRIVATE juce::juce_audio_formats juce::juce_audio_processors
+    PRIVATE VocalSwellAssets juce::juce_audio_formats juce::juce_audio_processors
     PUBLIC juce::juce_recommended_config_flags
            juce::juce_recommended_lto_flags
            juce::juce_recommended_warning_flags)

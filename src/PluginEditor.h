@@ -1,6 +1,6 @@
 #pragma once
 
-#include "AmaroLookAndFeel.h"
+#include "PluginLookAndFeel.h"
 #include "PluginProcessor.h"
 
 class VocalSwellEditor final : public juce::AudioProcessorEditor,
@@ -22,7 +22,7 @@ private:
     void drawBackground();
 
     VocalSwellProcessor& processor;
-    AmaroLookAndFeel lookAndFeel;
+    PluginLookAndFeel lookAndFeel;
     juce::Image background;                      // disegnato una volta sola
     juce::TextButton recordButton, clearButton { "Clear" }, listenButton, loopButton { "Loop" }, dryButton { "Dry" };
     struct Knob : juce::Slider
@@ -36,6 +36,6 @@ private:
     bool dragStarted = false;
     int shownGate = -1;
     float shownDepth = -1.0f;
-    bool wasRecording = false;
+    bool wasRecording = false, wasListening = false;
     std::array<float, VocalSwellProcessor::numBins> swellPeaks {};
 };

@@ -25,3 +25,7 @@ Plugin VST3 per reverse reverb / vocal swell (FL Studio, Windows; Mac in futuro)
 - [x] Mix e Gate/Tremolo
 - [x] Ottimizzazione e grafica
 - [ ] Mac (VST3/AU)
+
+## Font
+
+Oswald, Inter e JetBrains Mono (ridotti ai caratteri latini), licenza SIL OFL: vedi `assets/`.
