@@ -1,4 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
+# Mac: binario universale Apple Silicon + Intel (vanno impostati prima di project)
+set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
+set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "")
+
 project(VocalSwell VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -13,12 +17,17 @@ FetchContent_Declare(juce
     GIT_SHALLOW ON)
 FetchContent_MakeAvailable(juce)
 
+set(VOCAL_SWELL_FORMATS VST3)
+if(APPLE)
+    list(APPEND VOCAL_SWELL_FORMATS AU)
+endif()
+
 juce_add_plugin(VocalSwell
     PRODUCT_NAME "Vocal Swell"
     COMPANY_NAME "FireProj"
     PLUGIN_MANUFACTURER_CODE Frpj
     PLUGIN_CODE Vswl
-    FORMATS VST3
+    FORMATS ${VOCAL_SWELL_FORMATS}
     VST3_CATEGORIES Fx Reverb)
 
 target_sources(VocalSwell PRIVATE src/PluginProcessor.cpp src/PluginEditor.cpp src/SwellRenderer.cpp)

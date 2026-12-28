@@ -16,3 +16,34 @@ jobs:
           name: VocalSwell-Windows-VST3
           path: build/VocalSwell_artefacts/Release/VST3
           if-no-files-found: error
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --parallel 3
+      - name: Firma locale (ad hoc)
+        run: |
+          cd build/VocalSwell_artefacts/Release
+          codesign --force --deep --sign - "VST3/Vocal Swell.vst3" "AU/Vocal Swell.component"
+          codesign --verify --deep --strict "VST3/Vocal Swell.vst3" "AU/Vocal Swell.component"
+      - name: Verifica Audio Unit
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "build/VocalSwell_artefacts/Release/AU/Vocal Swell.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          sleep 10
+          auval -v aufx Vswl Frpj
+      # Lo zip con ditto conserva i permessi dei file eseguibili
+      - name: Pacchetto
+        run: |
+          cd build/VocalSwell_artefacts/Release
+          mkdir package
+          cp -R "VST3/Vocal Swell.vst3" "AU/Vocal Swell.component" package/
+          ditto -c -k package VocalSwell-Mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VocalSwell-Mac
+          path: build/VocalSwell_artefacts/Release/VocalSwell-Mac.zip
+          if-no-files-found: error

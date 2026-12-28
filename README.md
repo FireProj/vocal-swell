@@ -1,12 +1,22 @@
 # Vocal Swell
 
-Plugin VST3 per reverse reverb / vocal swell (FL Studio, Windows; Mac in futuro).
+Plugin VST3 per reverse reverb / vocal swell (FL Studio, Windows e Mac).
 
 ## Installazione (Windows)
 
 1. GitHub → **Actions** → ultima build verde → scarica `VocalSwell-Windows-VST3`.
 2. Estrai lo zip e copia la cartella `Vocal Swell.vst3` in `C:\Program Files\Common Files\VST3`.
 3. FL Studio → Options → Manage plugins → **Find installed plugins**.
+
+## Installazione (Mac)
+
+1. GitHub → **Actions** → ultima build verde → scarica `VocalSwell-Mac` ed estrai entrambi gli zip.
+2. Copia `Vocal Swell.vst3` in `/Library/Audio/Plug-Ins/VST3` e `Vocal Swell.component` in `/Library/Audio/Plug-Ins/Components` (basta uno dei due formati).
+3. Il plugin non è firmato con un certificato Apple. Nel Terminale togli il blocco:
+
+       sudo xattr -dr com.apple.quarantine "/Library/Audio/Plug-Ins/VST3/Vocal Swell.vst3" "/Library/Audio/Plug-Ins/Components/Vocal Swell.component"
+
+4. FL Studio → Options → Manage plugins → **Find installed plugins**.
 
 ## Uso
 
@@ -24,7 +34,7 @@ Plugin VST3 per reverse reverb / vocal swell (FL Studio, Windows; Mac in futuro)
 - [x] Loop, Dry, trascinamento WAV
 - [x] Mix e Gate/Tremolo
 - [x] Ottimizzazione e grafica
-- [ ] Mac (VST3/AU)
+- [x] Mac (VST3/AU)
 
 ## Font
 
