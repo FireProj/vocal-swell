@@ -21,7 +21,7 @@ juce_add_plugin(VocalSwell
     FORMATS VST3
     VST3_CATEGORIES Fx Reverb)
 
-target_sources(VocalSwell PRIVATE src/PluginProcessor.cpp)
+target_sources(VocalSwell PRIVATE src/PluginProcessor.cpp src/PluginEditor.cpp)
 
 target_compile_definitions(VocalSwell PUBLIC
     JUCE_WEB_BROWSER=0
