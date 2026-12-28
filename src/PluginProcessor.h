@@ -1,5 +1,6 @@
 #pragma once
 
+#include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 
 // Latenza zero: il segnale in ingresso non viene modificato, nessuna compensazione PDC.
@@ -16,6 +17,9 @@ public:
     void stopRecording() { recording = false; }
     void clearCapture();
     void toggleListen();
+    void setLooping (bool shouldLoop) { looping = shouldLoop; }
+    void setDry (bool shouldBeDry) { dry = shouldBeDry; } // vale dal prossimo Listen
+    juce::File exportSwell (const juce::File& folder) const; // File vuoto se fallisce
     bool updateSwell();                          // rigenera se serve; true se è cambiato
 
     // Letture per l'interfaccia
@@ -23,6 +27,8 @@ public:
     float getFillRatio() const;
     float getPeak (int displayBin) const;        // 0 = il più vecchio
     bool isListening() const { return listening; }
+    bool isLooping() const { return looping; }
+    bool isDry() const { return dry; }
     const juce::AudioBuffer<float>& getSwell() const { return swell; } // solo dal message thread
     double getSwellSeconds() const;
     juce::AudioParameterChoice& getSwellParameter() { return *swellLength; }
@@ -55,7 +61,7 @@ private:
     void record (const juce::AudioBuffer<float>&);
     void preview (juce::AudioBuffer<float>&);
 
-    juce::SpinLock lock;                         // protegge buffer circolare e swell
+    juce::SpinLock lock;                         // protegge buffer circolare, cattura e swell
     juce::AudioBuffer<float> ring;
     std::array<std::atomic<float>, numBins> peaks {};
     std::atomic<int> writePos { 0 }, filled { 0 }, capacity { 0 };
@@ -63,9 +69,11 @@ private:
     double currentRate = 0.0;
 
     juce::AudioParameterChoice* swellLength = nullptr;
-    juce::AudioBuffer<float> swell;
+    juce::AudioBuffer<float> capture, swell;    // voce originale in ordine e swell
+    const juce::AudioBuffer<float>* previewSource = &swell;
     std::atomic<double> bpm { 120.0 };
-    std::atomic<bool> listening { false };
+    std::atomic<bool> listening { false }, looping { false }, dry { false };
+    bool resumeListen = false;                   // riprende il loop dopo una rigenerazione
     int playPos = 0;
     float previewGain = 0.0f;                    // dissolvenza di 10 ms tra ingresso e swell
     int captureId = 0, renderedId = -1, renderedLength = 0;

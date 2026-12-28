@@ -29,7 +29,7 @@ target_compile_definitions(VocalSwell PUBLIC
     JUCE_VST3_CAN_REPLACE_VST2=0)
 
 target_link_libraries(VocalSwell
-    PRIVATE juce::juce_audio_processors
+    PRIVATE juce::juce_audio_formats juce::juce_audio_processors
     PUBLIC juce::juce_recommended_config_flags
            juce::juce_recommended_lto_flags
            juce::juce_recommended_warning_flags)

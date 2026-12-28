@@ -8,12 +8,19 @@ Plugin VST3 per reverse reverb / vocal swell (FL Studio, Windows; Mac in futuro)
 2. Estrai lo zip e copia la cartella `Vocal Swell.vst3` in `C:\Program Files\Common Files\VST3`.
 3. FL Studio → Options → Manage plugins → **Find installed plugins**.
 
+## Uso
+
+1. **Record**, fai suonare la frase, **Stop**.
+2. Scegli la durata con **Swell** (trascina su/giù).
+3. **Listen** ascolta lo swell; **Loop** lo ripete; **Dry** fa ascoltare la voce registrata.
+4. Trascina l'onda viola nella playlist, con la fine sull'attacco della voce. I WAV restano in `Documenti\Vocal Swell`.
+
 ## Stato
 
 - [x] Base del progetto e build Windows
 - [x] Cattura audio e forma d'onda
 - [x] Reverse reverb, Swell a tempo e Listen
-- [ ] Loop, Dry, trascinamento WAV
+- [x] Loop, Dry, trascinamento WAV
 - [ ] Mix e Gate/Tremolo
 - [ ] Ottimizzazione e grafica
 - [ ] Mac (VST3/AU)

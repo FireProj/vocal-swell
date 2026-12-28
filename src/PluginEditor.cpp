@@ -26,6 +26,21 @@ VocalSwellEditor::VocalSwellEditor (VocalSwellProcessor& p)
         timerCallback();
     };
 
+    loopButton.setClickingTogglesState (true);
+    loopButton.setToggleState (processor.isLooping(), juce::dontSendNotification);
+    loopButton.onClick = [this] { processor.setLooping (loopButton.getToggleState()); };
+
+    dryButton.setClickingTogglesState (true);
+    dryButton.setToggleState (processor.isDry(), juce::dontSendNotification);
+    dryButton.onClick = [this] { processor.setDry (dryButton.getToggleState()); };
+
+    for (auto* button : { &loopButton, &dryButton })
+        button->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff2e7d76));
+
+    swellKnob.setMouseDragSensitivity (120); // circa 40 pixel per scatto
+
+    addAndMakeVisible (loopButton);
+    addAndMakeVisible (dryButton);
     addAndMakeVisible (listenButton);
     addAndMakeVisible (swellKnob);
     addAndMakeVisible (recordButton);
@@ -49,6 +64,7 @@ void VocalSwellEditor::timerCallback()
         updateSwellPeaks();
 
     listenButton.setEnabled (! recording && processor.getSwell().getNumSamples() > 0);
+    dryButton.setEnabled (! processor.isListening());
     repaint();
 }
 
@@ -94,6 +110,29 @@ void VocalSwellEditor::paint (juce::Graphics& g)
                 waveArea.reduced (8), juce::Justification::topLeft);
     g.drawText ("Swell " + juce::String (processor.getSwellSeconds(), 2) + " s",
                 swellArea.reduced (8), juce::Justification::topLeft);
+
+    if (processor.getSwell().getNumSamples() > 0)
+        g.drawText ("Trascina nella playlist", swellArea.reduced (8), juce::Justification::bottomLeft);
+}
+
+void VocalSwellEditor::mouseDown (const juce::MouseEvent&)
+{
+    dragStarted = false;
+}
+
+void VocalSwellEditor::mouseDrag (const juce::MouseEvent& event)
+{
+    if (dragStarted || event.getDistanceFromDragStart() < 8
+        || ! swellArea.contains (event.getMouseDownPosition()))
+        return;
+
+    dragStarted = true;
+
+    const auto file = processor.exportSwell (juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
+                                                 .getChildFile ("Vocal Swell"));
+
+    if (file.existsAsFile())
+        juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this);
 }
 
 void VocalSwellEditor::resized()
@@ -103,11 +142,13 @@ void VocalSwellEditor::resized()
 
     swellKnob.setBounds (controls.removeFromRight (110));
     auto buttons = controls.removeFromBottom (32);
-    recordButton.setBounds (buttons.removeFromLeft (120));
-    buttons.removeFromLeft (8);
-    clearButton.setBounds (buttons.removeFromLeft (90));
-    buttons.removeFromLeft (8);
-    listenButton.setBounds (buttons.removeFromLeft (120));
+
+    for (auto [button, width] : { std::pair { &recordButton, 90 }, { &clearButton, 60 }, { &listenButton, 90 },
+                                  { &loopButton, 60 }, { &dryButton, 60 } })
+    {
+        button->setBounds (buttons.removeFromLeft (width));
+        buttons.removeFromLeft (6);
+    }
 
     area.removeFromBottom (12);
     waveArea = area.removeFromTop ((area.getHeight() - 8) / 2);

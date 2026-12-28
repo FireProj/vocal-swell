@@ -29,6 +29,7 @@ void VocalSwellProcessor::prepareToPlay (double sampleRate, int)
     ring.setSize (2, capacity);
     recording = false;
     resetCapture();
+    capture.setSize (0, 0);
     swell.setSize (0, 0);
 }
 
@@ -38,6 +39,7 @@ void VocalSwellProcessor::resetCapture()
     filled = 0;
     ring.clear();
     listening = false;
+    resumeListen = false;
     previewGain = 0.0f;
     ++captureId;
 
@@ -69,6 +71,7 @@ void VocalSwellProcessor::toggleListen()
     }
     else if (! recording && swell.getNumSamples() > 0)
     {
+        previewSource = dry ? &capture : &swell;
         playPos = 0;
         listening = true;
     }
@@ -88,31 +91,72 @@ bool VocalSwellProcessor::updateSwell()
     if (recording || (captureId == renderedId && length == renderedLength))
         return false;
 
-    juce::AudioBuffer<float> capture (2, filled);
+    // Se sta suonando, prima sfuma: rigenera al giro successivo, senza click
+    if (listening)
+    {
+        resumeListen = looping;
+        listening = false;
+        return false;
+    }
+
+    juce::AudioBuffer<float> voice (2, filled);
 
     {
         const juce::SpinLock::ScopedLockType guard (lock);
-        const int count = capture.getNumSamples();
+        const int count = voice.getNumSamples();
         const int start = count < capacity ? 0 : writePos.load();
         const int head = juce::jmin (count, capacity - start);
 
         for (int ch = 0; ch < 2; ++ch)
         {
-            capture.copyFrom (ch, 0, ring, ch, start, head);
-            capture.copyFrom (ch, head, ring, ch, 0, count - head);
+            voice.copyFrom (ch, 0, ring, ch, start, head);
+            voice.copyFrom (ch, head, ring, ch, 0, count - head);
         }
     }
 
     // Il calcolo avviene fuori dal lock, per non fermare l'audio
-    auto rendered = renderSwell (capture, currentRate, length);
+    auto rendered = renderSwell (voice, currentRate, length);
     renderedId = captureId;
     renderedLength = length;
 
+    // Dissolvenze di 5 ms sulla voce originale, per l'ascolto Dry
+    const int fade = juce::jmin (voice.getNumSamples(), juce::roundToInt (currentRate * 0.005));
+    voice.applyGainRamp (0, fade, 0.0f, 1.0f);
+    voice.applyGainRamp (voice.getNumSamples() - fade, fade, 1.0f, 0.0f);
+
     const juce::SpinLock::ScopedLockType guard (lock);
     std::swap (swell, rendered);
-    listening = false;
+    std::swap (capture, voice);
     previewGain = 0.0f;
+    playPos = 0;
+    listening = resumeListen && swell.getNumSamples() > 0;
+    resumeListen = false;
     return true;
+}
+
+juce::File VocalSwellProcessor::exportSwell (const juce::File& folder) const
+{
+    if (swell.getNumSamples() == 0 || ! folder.createDirectory())
+        return {};
+
+    // Nome sempre nuovo: l'host continua a leggere i file già trascinati
+    const auto file = folder.getChildFile ("swell " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H-%M-%S") + ".wav")
+                          .getNonexistentSibling();
+
+    std::unique_ptr<juce::OutputStream> stream = file.createOutputStream();
+
+    if (stream == nullptr)
+        return {};
+
+    const auto writer = juce::WavAudioFormat().createWriterFor (stream, juce::AudioFormatWriterOptions()
+                                                                           .withSampleRate (currentRate)
+                                                                           .withNumChannels (2)
+                                                                           .withBitsPerSample (24));
+
+    if (writer == nullptr || ! writer->writeFromAudioSampleBuffer (swell, 0, swell.getNumSamples()))
+        return {};
+
+    return file;
 }
 
 void VocalSwellProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -135,7 +179,8 @@ void VocalSwellProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
 void VocalSwellProcessor::preview (juce::AudioBuffer<float>& buffer)
 {
-    const int length = swell.getNumSamples();
+    const auto& source = *previewSource;
+    const int length = source.getNumSamples();
 
     if (length == 0 || (! listening && previewGain <= 0.0f))
         return;
@@ -148,13 +193,18 @@ void VocalSwellProcessor::preview (juce::AudioBuffer<float>& buffer)
 
         for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
         {
-            const float wet = playPos < length ? swell.getSample (juce::jmin (ch, 1), playPos) : 0.0f;
-            const float dry = buffer.getSample (ch, i);
-            buffer.setSample (ch, i, dry + previewGain * (wet - dry));
+            const float wet = playPos < length ? source.getSample (juce::jmin (ch, 1), playPos) : 0.0f;
+            const float input = buffer.getSample (ch, i);
+            buffer.setSample (ch, i, input + previewGain * (wet - input));
         }
 
         if (++playPos >= length)
-            listening = false;
+        {
+            if (looping && listening)
+                playPos = 0;
+            else
+                listening = false;
+        }
     }
 }
 
