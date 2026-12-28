@@ -2,6 +2,7 @@
 
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "SwellRenderer.h"
 
 // Latenza zero: il segnale in ingresso non viene modificato, nessuna compensazione PDC.
 class VocalSwellProcessor final : public juce::AudioProcessor
@@ -29,9 +30,13 @@ public:
     bool isListening() const { return listening; }
     bool isLooping() const { return looping; }
     bool isDry() const { return dry; }
-    const juce::AudioBuffer<float>& getSwell() const { return swell; } // solo dal message thread
+    bool hasSwell() const { return swell.getNumSamples() > 0; }        // solo dal message thread
+    juce::AudioBuffer<float> getGatedSwell() const;                    // solo dal message thread
     double getSwellSeconds() const;
     juce::AudioParameterChoice& getSwellParameter() { return *swellLength; }
+    juce::AudioParameterFloat& getMixParameter() { return *mix; }
+    juce::AudioParameterChoice& getGateParameter() { return *gateRate; }
+    juce::AudioParameterFloat& getDepthParameter() { return *gateDepth; }
 
     bool isBusesLayoutSupported (const BusesLayout&) const override;
     void prepareToPlay (double sampleRate, int) override;
@@ -60,6 +65,8 @@ private:
     void resetCapture();
     void record (const juce::AudioBuffer<float>&);
     void preview (juce::AudioBuffer<float>&);
+    double getGatePeriod() const;                // in campioni
+    float getGateSmoothing() const;
 
     juce::SpinLock lock;                         // protegge buffer circolare, cattura e swell
     juce::AudioBuffer<float> ring;
@@ -69,6 +76,11 @@ private:
     double currentRate = 0.0;
 
     juce::AudioParameterChoice* swellLength = nullptr;
+    juce::AudioParameterChoice* gateRate = nullptr;
+    juce::AudioParameterFloat* mix = nullptr;
+    juce::AudioParameterFloat* gateDepth = nullptr;
+    juce::SmoothedValue<float> mixAmount;
+    SwellGate gate;
     juce::AudioBuffer<float> capture, swell;    // voce originale in ordine e swell
     const juce::AudioBuffer<float>* previewSource = &swell;
     std::atomic<double> bpm { 120.0 };

@@ -1,5 +1,4 @@
 #include "PluginEditor.h"
-#include "SwellRenderer.h"
 
 VocalSwellProcessor::VocalSwellProcessor()
     : AudioProcessor (BusesProperties()
@@ -8,6 +7,14 @@ VocalSwellProcessor::VocalSwellProcessor()
 {
     addParameter (swellLength = new juce::AudioParameterChoice (
                       { "swell", 1 }, "Swell", { "1/4", "1/2", "1 bar", "2 bar" }, 2));
+
+    const auto percent = juce::AudioParameterFloatAttributes().withStringFromValueFunction (
+        [] (float value, int) { return juce::String (juce::roundToInt (value)) + " %"; });
+    const juce::NormalisableRange<float> range (0.0f, 100.0f, 1.0f);
+
+    addParameter (mix = new juce::AudioParameterFloat ({ "mix", 1 }, "Mix", range, 100.0f, percent));
+    addParameter (gateRate = new juce::AudioParameterChoice ({ "gate", 1 }, "Gate", { "1/16", "1/8", "1/4" }, 1));
+    addParameter (gateDepth = new juce::AudioParameterFloat ({ "depth", 1 }, "Depth", range, 0.0f, percent));
 }
 
 bool VocalSwellProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -25,6 +32,8 @@ void VocalSwellProcessor::prepareToPlay (double sampleRate, int)
 
     const juce::SpinLock::ScopedLockType guard (lock);
     currentRate = sampleRate;
+    mixAmount.reset (sampleRate, 0.02);
+    mixAmount.setCurrentAndTargetValue (*mix / 100.0f);
     capacity = juce::roundToInt (sampleRate * maxSeconds / numBins) * numBins;
     ring.setSize (2, capacity);
     recording = false;
@@ -73,6 +82,7 @@ void VocalSwellProcessor::toggleListen()
     {
         previewSource = dry ? &capture : &swell;
         playPos = 0;
+        gate = {};
         listening = true;
     }
 }
@@ -134,6 +144,39 @@ bool VocalSwellProcessor::updateSwell()
     return true;
 }
 
+double VocalSwellProcessor::getGatePeriod() const
+{
+    constexpr std::array<double, 3> beats { 0.25, 0.5, 1.0 };
+    return beats[(size_t) gateRate->getIndex()] * 60.0 / bpm * currentRate;
+}
+
+float VocalSwellProcessor::getGateSmoothing() const
+{
+    return (float) (1.0 - std::exp (-1.0 / (currentRate * 0.002))); // 2 ms
+}
+
+juce::AudioBuffer<float> VocalSwellProcessor::getGatedSwell() const
+{
+    juce::AudioBuffer<float> gated;
+    gated.makeCopyOf (swell);
+
+    const int length = gated.getNumSamples();
+    const double period = getGatePeriod();
+    const float depth = *gateDepth / 100.0f;
+    const float smoothing = getGateSmoothing();
+    SwellGate offlineGate;
+
+    for (int i = 0; i < length; ++i)
+    {
+        const float gain = offlineGate.next (length - i, period, depth, smoothing);
+
+        for (int ch = 0; ch < gated.getNumChannels(); ++ch)
+            gated.setSample (ch, i, gated.getSample (ch, i) * gain);
+    }
+
+    return gated;
+}
+
 juce::File VocalSwellProcessor::exportSwell (const juce::File& folder) const
 {
     if (swell.getNumSamples() == 0 || ! folder.createDirectory())
@@ -153,7 +196,7 @@ juce::File VocalSwellProcessor::exportSwell (const juce::File& folder) const
                                                                            .withNumChannels (2)
                                                                            .withBitsPerSample (24));
 
-    if (writer == nullptr || ! writer->writeFromAudioSampleBuffer (swell, 0, swell.getNumSamples()))
+    if (writer == nullptr || ! writer->writeFromAudioSampleBuffer (getGatedSwell(), 0, swell.getNumSamples()))
         return {};
 
     return file;
@@ -186,16 +229,25 @@ void VocalSwellProcessor::preview (juce::AudioBuffer<float>& buffer)
         return;
 
     const float step = (float) (1.0 / (currentRate * 0.01));
+    const bool isSwell = previewSource == &swell; // Mix e Gate non toccano l'ascolto Dry
+    const double period = getGatePeriod();
+    const float depth = *gateDepth / 100.0f;
+    const float smoothing = getGateSmoothing();
+    mixAmount.setTargetValue (*mix / 100.0f);
 
     for (int i = 0; i < buffer.getNumSamples(); ++i)
     {
         previewGain = juce::jlimit (0.0f, 1.0f, previewGain + (listening ? step : -step));
 
+        const float blend = mixAmount.getNextValue();
+        const float amount = previewGain * (isSwell ? blend : 1.0f);
+        const float gateGain = isSwell ? gate.next (length - playPos, period, depth, smoothing) : 1.0f;
+
         for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
         {
             const float wet = playPos < length ? source.getSample (juce::jmin (ch, 1), playPos) : 0.0f;
             const float input = buffer.getSample (ch, i);
-            buffer.setSample (ch, i, input + previewGain * (wet - input));
+            buffer.setSample (ch, i, input + amount * (wet * gateGain - input));
         }
 
         if (++playPos >= length)
@@ -259,13 +311,27 @@ float VocalSwellProcessor::getPeak (int displayBin) const
 
 void VocalSwellProcessor::getStateInformation (juce::MemoryBlock& data)
 {
-    juce::MemoryOutputStream (data, false).writeInt (swellLength->getIndex());
+    juce::MemoryOutputStream stream (data, false);
+    stream.writeInt (swellLength->getIndex());
+    stream.writeFloat (*mix);
+    stream.writeInt (gateRate->getIndex());
+    stream.writeFloat (*gateDepth);
 }
 
 void VocalSwellProcessor::setStateInformation (const void* data, int size)
 {
-    if (size >= (int) sizeof (int))
-        *swellLength = juce::MemoryInputStream (data, (size_t) size, false).readInt();
+    juce::MemoryInputStream stream (data, (size_t) size, false);
+
+    if (stream.getNumBytesRemaining() >= 4)
+        *swellLength = stream.readInt();
+
+    // I progetti salvati con le versioni precedenti contengono solo lo Swell
+    if (stream.getNumBytesRemaining() >= 12)
+    {
+        *mix = stream.readFloat();
+        *gateRate = stream.readInt();
+        *gateDepth = stream.readFloat();
+    }
 }
 
 juce::AudioProcessorEditor* VocalSwellProcessor::createEditor()

@@ -2,7 +2,10 @@
 
 VocalSwellEditor::VocalSwellEditor (VocalSwellProcessor& p)
     : AudioProcessorEditor (p), processor (p),
-      swellAttachment (p.getSwellParameter(), swellKnob)
+      swellAttachment (p.getSwellParameter(), swellKnob),
+      mixAttachment (p.getMixParameter(), mixKnob),
+      gateAttachment (p.getGateParameter(), gateKnob),
+      depthAttachment (p.getDepthParameter(), depthKnob)
 {
     recordButton.onClick = [this]
     {
@@ -38,16 +41,20 @@ VocalSwellEditor::VocalSwellEditor (VocalSwellProcessor& p)
         button->setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff2e7d76));
 
     swellKnob.setMouseDragSensitivity (120); // circa 40 pixel per scatto
+    gateKnob.setMouseDragSensitivity (80);
+    mixKnob.setMouseDragSensitivity (200);
+    depthKnob.setMouseDragSensitivity (200);
 
     addAndMakeVisible (loopButton);
     addAndMakeVisible (dryButton);
     addAndMakeVisible (listenButton);
-    addAndMakeVisible (swellKnob);
+    for (auto* knob : { &swellKnob, &mixKnob, &gateKnob, &depthKnob })
+        addAndMakeVisible (knob);
+
     addAndMakeVisible (recordButton);
     addAndMakeVisible (clearButton);
 
-    setSize (520, 360);
-    updateSwellPeaks();
+    setSize (520, 420);
     timerCallback();
     startTimerHz (30);
 }
@@ -60,17 +67,25 @@ void VocalSwellEditor::timerCallback()
                             juce::Colour (recording ? 0xffc0392b : 0xff2d3340));
     listenButton.setButtonText (processor.isListening() ? "Stop listen" : "Listen");
 
-    if (processor.updateSwell())
-        updateSwellPeaks();
+    const bool rendered = processor.updateSwell();
+    const int gate = processor.getGateParameter().getIndex();
+    const float depth = processor.getDepthParameter().get();
 
-    listenButton.setEnabled (! recording && processor.getSwell().getNumSamples() > 0);
+    if (rendered || gate != shownGate || ! juce::exactlyEqual (depth, shownDepth))
+    {
+        shownGate = gate;
+        shownDepth = depth;
+        updateSwellPeaks();
+    }
+
+    listenButton.setEnabled (! recording && processor.hasSwell());
     dryButton.setEnabled (! processor.isListening());
     repaint();
 }
 
 void VocalSwellEditor::updateSwellPeaks()
 {
-    const auto& swell = processor.getSwell();
+    const auto swell = processor.getGatedSwell();
     const int length = swell.getNumSamples();
 
     for (int i = 0; i < VocalSwellProcessor::numBins; ++i)
@@ -111,8 +126,13 @@ void VocalSwellEditor::paint (juce::Graphics& g)
     g.drawText ("Swell " + juce::String (processor.getSwellSeconds(), 2) + " s",
                 swellArea.reduced (8), juce::Justification::topLeft);
 
-    if (processor.getSwell().getNumSamples() > 0)
-        g.drawText ("Trascina nella playlist", swellArea.reduced (8), juce::Justification::bottomLeft);
+    if (processor.hasSwell())
+        g.drawText ("Clic per ascoltare, trascina nella playlist",
+                    swellArea.reduced (8), juce::Justification::bottomLeft);
+
+    for (auto [knob, name] : { std::pair { &swellKnob, "Swell" }, { &mixKnob, "Mix" },
+                               { &gateKnob, "Gate" }, { &depthKnob, "Depth" } })
+        g.drawText (name, knob->getBounds().translated (0, -18).withHeight (18), juce::Justification::centred);
 }
 
 void VocalSwellEditor::mouseDown (const juce::MouseEvent&)
@@ -135,13 +155,28 @@ void VocalSwellEditor::mouseDrag (const juce::MouseEvent& event)
         juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this);
 }
 
+void VocalSwellEditor::mouseUp (const juce::MouseEvent& event)
+{
+    // Un clic senza trascinamento sullo swell equivale a Listen
+    if (dragStarted || event.getDistanceFromDragStart() >= 8
+        || ! swellArea.contains (event.getMouseDownPosition()))
+        return;
+
+    processor.toggleListen();
+    timerCallback();
+}
+
 void VocalSwellEditor::resized()
 {
     auto area = getLocalBounds().reduced (12);
-    auto controls = area.removeFromBottom (110);
+    auto buttons = area.removeFromBottom (32);
+    area.removeFromBottom (8);
+    auto knobs = area.removeFromBottom (100);
+    const int knobWidth = knobs.getWidth() / 4;
 
-    swellKnob.setBounds (controls.removeFromRight (110));
-    auto buttons = controls.removeFromBottom (32);
+    for (auto* knob : { &swellKnob, &mixKnob, &gateKnob, &depthKnob })
+        knob->setBounds (knobs.removeFromLeft (knobWidth).withTrimmedTop (18));
+
 
     for (auto [button, width] : { std::pair { &recordButton, 90 }, { &clearButton, 60 }, { &listenButton, 90 },
                                   { &loopButton, 60 }, { &dryButton, 60 } })
