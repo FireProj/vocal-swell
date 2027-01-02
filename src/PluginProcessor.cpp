@@ -87,6 +87,12 @@ void VocalSwellProcessor::toggleListen()
     }
 }
 
+float VocalSwellProcessor::getPlayRatio() const
+{
+    const int length = previewSource->getNumSamples();
+    return length > 0 ? juce::jmin (1.0f, (float) playPos.load() / (float) length) : 0.0f;
+}
+
 double VocalSwellProcessor::getSwellSeconds() const
 {
     // Valori in quarti, assumendo un tempo in 4/4
@@ -241,7 +247,7 @@ void VocalSwellProcessor::preview (juce::AudioBuffer<float>& buffer)
 
         const float blend = mixAmount.getNextValue();
         const float amount = previewGain * (isSwell ? blend : 1.0f);
-        const float gateGain = isSwell ? gate.next (length - playPos, period, depth, smoothing) : 1.0f;
+        const float gateGain = isSwell ? gate.next (length - playPos.load(), period, depth, smoothing) : 1.0f;
 
         for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
         {

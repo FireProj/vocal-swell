@@ -3,7 +3,7 @@
 #include <BinaryData.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 
-// Token del design system: scuro, contrasto alto, angoli netti, nessun gradiente.
+// Token del design system: scuro, contrasto alto, angoli netti.
 namespace theme
 {
     const juce::Colour background { 0xff0b1a12 }, card { 0xff11261b }, elevated { 0xff183626 },
@@ -23,16 +23,13 @@ public:
         setColour (juce::TextButton::buttonOnColourId, theme::accent);
         setColour (juce::TextButton::textColourOffId, theme::text);
         setColour (juce::TextButton::textColourOnId, theme::background);
-        setColour (juce::Slider::textBoxTextColourId, theme::text);
-        setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     }
 
     juce::Font display (float height) const { return make (displayFace, height).withExtraKerningFactor (0.04f); }
     juce::Font body (float height) const    { return make (bodyFace, height); }
     juce::Font mono (float height) const    { return make (monoFace, height); }
 
-    juce::Font getTextButtonFont (juce::TextButton&, int) override { return body (13.0f); }
-    juce::Font getLabelFont (juce::Label&) override { return mono (14.0f); }
+    juce::Font getTextButtonFont (juce::TextButton&, int) override { return display (15.0f); }
 
     void drawButtonBackground (juce::Graphics& g, juce::Button& button, const juce::Colour& colour,
                                bool over, bool down) override
@@ -58,33 +55,47 @@ public:
         g.drawText (button.getButtonText().toUpperCase(), button.getLocalBounds(), juce::Justification::centred);
     }
 
+    // Corona di tacche, arco del valore e valore scritto al centro
     void drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height, float position,
-                           float startAngle, float endAngle, juce::Slider&) override
+                           float startAngle, float endAngle, juce::Slider& slider) override
     {
         const auto area = juce::Rectangle<int> (x, y, width, height).toFloat();
         const auto centre = area.getCentre();
-        const float radius = juce::jmin (area.getWidth(), area.getHeight()) * 0.5f - 4.0f;
+        const float outer = juce::jmin (area.getWidth(), area.getHeight()) * 0.5f - 1.0f;
+        const float radius = outer - 11.0f;
         const float angle = startAngle + position * (endAngle - startAngle);
-        const juce::PathStrokeType stroke (4.0f, juce::PathStrokeType::mitered, juce::PathStrokeType::butt);
+        constexpr int ticks = 31;
+
+        for (int i = 0; i < ticks; ++i)
+        {
+            const float tick = (float) i / (float) (ticks - 1);
+            const float a = startAngle + tick * (endAngle - startAngle);
+            g.setColour (tick <= position + 0.001f ? theme::accent : theme::border);
+            g.drawLine ({ centre.getPointOnCircumference (outer - 5.0f, a),
+                          centre.getPointOnCircumference (outer, a) }, 2.0f);
+        }
 
         juce::Path track, value;
         track.addCentredArc (centre.x, centre.y, radius, radius, 0.0f, startAngle, endAngle, true);
         value.addCentredArc (centre.x, centre.y, radius, radius, 0.0f, startAngle, angle, true);
-        g.setColour (theme::border);
-        g.strokePath (track, stroke);
+        g.setColour (theme::input);
+        g.strokePath (track, juce::PathStrokeType (7.0f));
+        g.setColour (theme::accent.withAlpha (0.22f));       // alone
+        g.strokePath (value, juce::PathStrokeType (13.0f));
         g.setColour (theme::accent);
-        g.strokePath (value, stroke);
+        g.strokePath (value, juce::PathStrokeType (6.0f));
 
-        const auto face = juce::Rectangle<float> (radius * 1.5f, radius * 1.5f).withCentre (centre);
-        g.setColour (theme::card);
+        const auto face = juce::Rectangle<float> (radius * 2.0f - 18.0f, radius * 2.0f - 18.0f).withCentre (centre);
+        g.setGradientFill ({ theme::elevated, centre.x, face.getY(), theme::input, centre.x, face.getBottom(), false });
         g.fillEllipse (face);
-        g.setColour (theme::gold.withAlpha (0.3f));
-        g.drawEllipse (face, 1.0f);
+        g.setColour (theme::gold.withAlpha (0.55f));
+        g.drawEllipse (face, 1.2f);
 
-        juce::Path pointer;
-        pointer.addRectangle (-1.5f, -radius * 0.72f, 3.0f, radius * 0.4f);
         g.setColour (theme::text);
-        g.fillPath (pointer, juce::AffineTransform::rotation (angle).translated (centre));
+        g.drawLine ({ centre.getPointOnCircumference (face.getWidth() * 0.5f - 9.0f, angle),
+                      centre.getPointOnCircumference (face.getWidth() * 0.5f - 2.0f, angle) }, 3.0f);
+        g.setFont (display (juce::jmax (15.0f, radius * 0.42f)));
+        g.drawText (slider.getTextFromValue (slider.getValue()).toUpperCase(), face, juce::Justification::centred);
     }
 
 private:
